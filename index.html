@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>太阳系模拟 · Solar System</title>
+<style>
+  :root { color-scheme: dark; }
+  * { margin: 0; box-sizing: border-box; }
+  html, body { height: 100%; overflow: hidden; background: #000; }
+  body { font-family: "PingFang SC", "Microsoft YaHei", system-ui, sans-serif; color: #dbe2ef; }
+  #scene { position: fixed; inset: 0; display: block; }
+
+  .panel {
+    position: fixed; backdrop-filter: blur(10px);
+    background: rgba(10, 14, 26, 0.72); border: 1px solid rgba(120, 150, 220, 0.22);
+    border-radius: 12px; padding: 14px 16px;
+  }
+  #hud { top: 16px; left: 16px; width: 250px; }
+  #hud h1 { font-size: 17px; font-weight: 600; letter-spacing: 1px; margin-bottom: 2px; }
+  #hud .sub { font-size: 11px; color: #7f8cad; margin-bottom: 10px; }
+  #date { font-size: 12px; color: #a9c1ff; margin-bottom: 10px; font-variant-numeric: tabular-nums; }
+
+  .row { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+  button {
+    font: inherit; font-size: 12px; color: #dbe2ef; cursor: pointer;
+    background: rgba(70, 95, 160, 0.35); border: 1px solid rgba(120, 150, 220, 0.35);
+    border-radius: 7px; padding: 5px 10px; transition: background .15s;
+  }
+  button:hover { background: rgba(90, 120, 200, 0.5); }
+  button.off { opacity: 0.45; }
+  label.slider { display: block; font-size: 12px; color: #97a4c4; }
+  input[type=range] { width: 100%; accent-color: #6d8dff; }
+
+  #planet-bar {
+    bottom: 18px; left: 50%; transform: translateX(-50%);
+    display: flex; gap: 6px; padding: 8px 10px;
+  }
+  #planet-bar button.selected, #mode-bar button.selected { background: #4666e0; border-color: #7d97ff; }
+
+  #mode-bar { top: 16px; left: 50%; transform: translateX(-50%); display: flex; gap: 6px; padding: 8px 10px; }
+  #mode-info {
+    bottom: 18px; left: 16px; max-width: 420px;
+    font-size: 12px; color: #a9b6d6; line-height: 1.6; padding: 10px 14px;
+  }
+  body[data-mode="galaxy"] .solar-only, body[data-mode="blackhole"] .solar-only,
+  body[data-mode="galaxy"] #planet-bar, body[data-mode="blackhole"] #planet-bar { display: none; }
+
+  #info { top: 16px; right: 16px; width: 240px; display: none; }
+  #info h2 { font-size: 15px; margin-bottom: 8px; }
+  #info table { width: 100%; font-size: 12px; border-collapse: collapse; }
+  #info td { padding: 3px 0; color: #b9c4dd; }
+  #info td:first-child { color: #7f8cad; width: 78px; }
+  #btn-close-info { margin-top: 10px; width: 100%; }
+
+  #labels { position: fixed; inset: 0; pointer-events: none; }
+  .label {
+    position: absolute; transform: translate(-50%, -100%);
+    font-size: 11px; color: #cfd9f5; text-shadow: 0 0 4px #000;
+  }
+
+  #scale-modal, #fatal {
+    position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
+    background: rgba(0,0,0,0.6); z-index: 10;
+  }
+  .modal-card { max-width: 460px; line-height: 1.7; font-size: 13px; }
+  .modal-card h2 { font-size: 15px; margin-bottom: 8px; }
+  .modal-card p { margin-bottom: 8px; color: #b9c4dd; }
+</style>
+</head>
+<body data-view="free" data-mode="solar">
+<canvas id="scene"></canvas>
+<div id="labels"></div>
+
+<div id="mode-bar" class="panel">
+  <button data-mode="solar" class="selected">太阳系</button>
+  <button data-mode="galaxy">银河系</button>
+  <button data-mode="blackhole">黑洞</button>
+</div>
+
+<div id="mode-info" class="panel" style="display:none"></div>
+
+<div id="hud" class="panel">
+  <h1>太阳系模拟</h1>
+  <div class="sub">J2000 真实轨道根数 · 星历由 <span id="gen-by">C++</span> 预计算</div>
+  <div id="date">2000-01-01</div>
+  <div class="row">
+    <button id="btn-pause">⏸ 暂停</button>
+    <button id="btn-reset">重置视角</button>
+  </div>
+  <div class="row solar-only">
+    <button id="btn-orbits">轨道线</button>
+    <button id="btn-trails">轨迹</button>
+    <button id="btn-labels">标签</button>
+    <button id="btn-scale">比例说明</button>
+  </div>
+  <label class="slider solar-only">时间速度：<span id="speed-val">5.0</span> 天/秒
+    <input id="speed" type="range" min="-1" max="3" step="0.01" value="0.7">
+  </label>
+</div>
+
+<div id="planet-bar" class="panel"></div>
+
+<div id="info" class="panel">
+  <h2 id="info-title"></h2>
+  <table><tbody id="info-body"></tbody></table>
+  <button id="btn-close-info">关闭</button>
+</div>
+
+<div id="scale-modal">
+  <div class="modal-card panel">
+    <h2>关于比例</h2>
+    <p>轨道形状、倾角、偏心率、公转/自转周期均来自 J2000 真实天文参数，行星位置由开普勒方程实时解算（C++ 预计算星历与 JS 运行时交叉校验，偏差 &lt; 10⁻⁶ AU）。</p>
+    <p>但<b>距离与半径经过视觉压缩</b>：真实比例下地球直径仅为太阳的 1/109、日地距离是太阳直径的 107 倍，行星在画面上不可见。本演示距离按 0.55 次幂压缩、半径按平方根放大。</p>
+    <p style="font-size:11px;color:#7f8cad">纹理来源：solarsystemscope.com（CC BY 4.0）</p>
+    <button id="btn-close-scale">关闭</button>
+  </div>
+</div>
+
+<div id="fatal">
+  <div class="modal-card panel">
+    <h2>无法加载星历数据</h2>
+    <p>页面需要通过本地服务器打开（ES 模块与 fetch 不支持 file:// 直开）。请在项目目录运行：</p>
+    <p><code>./start.sh</code>　然后访问提示的地址。</p>
+  </div>
+</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "./lib/three.module.js",
+    "three/addons/": "./lib/addons/"
+  }
+}
+</script>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

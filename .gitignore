@@ -1,0 +1,8 @@
+# 旧项目归档（387MB，不进仓库）
+legacy/
+
+# 系统与编译产物
+.DS_Store
+cpp/ephemeris
+*.log
+node_modules/
